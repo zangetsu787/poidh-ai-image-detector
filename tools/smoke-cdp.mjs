@@ -50,7 +50,7 @@ const browser = await chromium.connectOverCDP(`http://127.0.0.1:${port}`);
 const ctx = browser.contexts()[0];
 const page = await ctx.newPage();
 const pageErrors = [];
-page.on('console', (m) => { if (m.type() === 'error') pageErrors.push(m.text().slice(0, 160)); });
+page.on('console', (m) => { pageErrors.push(`[${m.type()}] ${m.text().slice(0, 160)}`); });
 
 // diagnostic: what targets exist? (extension SW would show chrome-extension://)
 const targets = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json();
@@ -84,11 +84,30 @@ for (const t of targets) {
 await page.goto(testPage);
 await page.waitForTimeout(8000); // SW boot + ORT wasm + inference
 
-const badges = await page.evaluate(() =>
-  Array.from(document.querySelectorAll('[data-poidh-badge]')).map((el) => (el.textContent || '').trim().slice(0, 80))
+// wait until badges settle (wrappers contain the badge span; count wrappers:
+// elements carrying the badge attr that wrap an <img> or the bg element)
+let badges = [];
+for (let i = 0; i < 20; i++) {
+  await page.waitForTimeout(750);
+  badges = await page.evaluate(() =>
+    Array.from(document.querySelectorAll('[data-poidh-badge]'))
+      .filter((el) => el.querySelector('[data-poidh-badge]') !== null) // wrappers contain the badge span
+      .map((el) => (el.textContent || '').trim().slice(0, 40))
+      .filter((t) => t.length > 0)
+  );
+  if (badges.length >= 3) break;
+}
+const badgeDom = await page.evaluate(() =>
+  Array.from(document.querySelectorAll('[data-poidh-badge]')).map((el) => ({
+    tag: el.tagName,
+    parent: el.parentElement?.tagName ?? null,
+    text: (el.textContent || '').trim().slice(0, 20),
+    children: el.children.length,
+  }))
 );
-const imgCount = await page.evaluate(() => document.images.length);
+console.log('BADGE_DOM', JSON.stringify(badgeDom, null, 2));
 
+const imgCount = await page.evaluate(() => document.images.length);
 console.log('IMG_COUNT', imgCount);
 console.log('BADGES', JSON.stringify(badges, null, 2));
 console.log('SW_CONSOLE', JSON.stringify(swLogs, null, 2));

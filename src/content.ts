@@ -116,7 +116,7 @@ async function flush(): Promise<void> {
   for (const c of items) {
     lastSent.set(c.src, Date.now());
     try {
-      const dataUrl = await downscaleToDataUrl(c.element, MAX_CANVAS_DIM);
+      const dataUrl = await downscaleToDataUrl(c.element, c.src, MAX_CANVAS_DIM);
       if (!dataUrl) continue;
       await sendForAnalysis(c, dataUrl);
     } catch {
@@ -129,40 +129,52 @@ async function flush(): Promise<void> {
 // Canvas downscale
 // ---------------------------------------------------------------------------
 
-function canvasOfImage(el: HTMLElement | HTMLImageElement): HTMLCanvasElement | null {
+function canvasOfImage(el: HTMLElement | HTMLImageElement, src: string): Promise<HTMLCanvasElement | null> {
   if (el instanceof HTMLImageElement) {
     const c = document.createElement('canvas');
     const scale = Math.min(1, MAX_CANVAS_DIM / Math.max(el.naturalWidth, el.naturalHeight));
     c.width = Math.max(1, Math.round(el.naturalWidth * scale));
     c.height = Math.max(1, Math.round(el.naturalHeight * scale));
     const ctx = c.getContext('2d');
-    if (!ctx) return null;
+    if (!ctx) return Promise.resolve(null);
     try {
       ctx.drawImage(el, 0, 0, c.width, c.height);
     } catch {
-      return null; // tainted canvas (cross-origin without CORS) — skip
+      return Promise.resolve(null); // tainted canvas (cross-origin without CORS) — skip
+    }
+    return Promise.resolve(c);
+  }
+  // CSS background: a bare element is not a CanvasImageSource, so load the
+  // background URL into an Image and draw that (data: and same-origin URLs
+  // decode fine; cross-origin will taint the canvas and be skipped).
+  return (async () => {
+    const img = new Image();
+    img.src = src;
+    try {
+      await img.decode();
+    } catch {
+      return null; // broken/undecodable background
+    }
+    if (!img.naturalWidth || !img.naturalHeight) return null;
+    const rect = el.getBoundingClientRect();
+    if (rect.width < 8 || rect.height < 8) return null;
+    const scale = Math.min(1, MAX_CANVAS_DIM / Math.max(img.naturalWidth, img.naturalHeight));
+    const c = document.createElement('canvas');
+    c.width = Math.max(1, Math.round(img.naturalWidth * scale));
+    c.height = Math.max(1, Math.round(img.naturalHeight * scale));
+    const ctx = c.getContext('2d');
+    if (!ctx) return null;
+    try {
+      ctx.drawImage(img, 0, 0, c.width, c.height);
+    } catch {
+      return null;
     }
     return c;
-  }
-  // CSS background: draw the element itself (browser handles the bg image).
-  const rect = el.getBoundingClientRect();
-  if (rect.width < 8 || rect.height < 8) return null;
-  const scale = Math.min(1, MAX_CANVAS_DIM / Math.max(rect.width, rect.height));
-  const c = document.createElement('canvas');
-  c.width = Math.max(1, Math.round(rect.width * scale));
-  c.height = Math.max(1, Math.round(rect.height * scale));
-  const ctx = c.getContext('2d');
-  if (!ctx) return null;
-  try {
-    ctx.drawImage(el, 0, 0, c.width, c.height);
-  } catch {
-    return null;
-  }
-  return c;
+  })();
 }
 
-async function downscaleToDataUrl(el: HTMLElement | HTMLImageElement, maxDim: number): Promise<string | null> {
-  const c = canvasOfImage(el);
+async function downscaleToDataUrl(el: HTMLElement | HTMLImageElement, src: string, maxDim: number): Promise<string | null> {
+  const c = await canvasOfImage(el, src);
   if (!c) return null;
   const isPng = c.toDataURL('image/png').length < c.toDataURL('image/jpeg', 0.85).length * 0.6;
   const fmt = isPng ? 'image/png' : 'image/jpeg';
@@ -242,8 +254,9 @@ function ensureWrapper(el: HTMLElement | HTMLImageElement): HTMLElement | null {
   const style = getComputedStyle(el);
   const positioned = style.position === 'absolute' || style.position === 'relative' || style.position === 'fixed';
   if (!positioned) {
-    // Give the element a containing block; for <img> a wrapper is safest.
-    if (el instanceof HTMLImageElement && el.parentElement) {
+    // Give the element a containing block; a wrapper works for both <img>
+    // and CSS-background elements (e.g. a div with background-image).
+    if (el.parentElement) {
       const wrap = document.createElement('span');
       wrap.style.cssText = 'position:relative;display:inline-block;line-height:0;';
       wrap.setAttribute(BADGE_ATTR, ''); // never re-analyze our own wrapper
