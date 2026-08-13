@@ -112,24 +112,24 @@ def evaluate(model, loader, device, threshold, amp_enabled):
         return {"bacc_thr": 0.0, "bacc_sel": 0.0, "sel_coverage": 0.0, "acc_thr": 0.0,
                 "auc": 0.0, "rec_fake_thr": 0.0, "rec_real_thr": 0.0}
 
-    def bacc(pred):
-        tp = ((pred == 1) & (labels == 1)).sum()
-        tn = ((pred == 0) & (labels == 0)).sum()
-        fn = ((pred == 0) & (labels == 1)).sum()
-        fp = ((pred == 1) & (labels == 0)).sum()
+    def bacc(pred, lab):
+        tp = ((pred == 1) & (lab == 1)).sum()
+        tn = ((pred == 0) & (lab == 0)).sum()
+        fn = ((pred == 0) & (lab == 1)).sum()
+        fp = ((pred == 1) & (lab == 0)).sum()
         rec_fake = tp / max(1, tp + fn)
         rec_real = tn / max(1, tn + fp)
         return 0.5 * (rec_fake + rec_real), rec_fake, rec_real
 
     # convention A: below-threshold counted as real
     pred_a = (probs >= threshold).astype(int)
-    bacc_a, rf_a, rr_a = bacc(pred_a)
+    bacc_a, rf_a, rr_a = bacc(pred_a, labels)
     acc_a = float((pred_a == labels).mean())
     # convention B: selective exclusion (only committed samples, prob >= threshold)
     mask = probs >= threshold
     coverage = float(mask.mean())
     if mask.sum() > 0:
-        bacc_b, rf_b, rr_b = bacc(pred_a[mask])
+        bacc_b, rf_b, rr_b = bacc(pred_a[mask], labels[mask])
     else:
         bacc_b, rf_b, rr_b = 0.0, 0.0, 0.0
     # AUC (bonus) — rank-based, O(n log n)
