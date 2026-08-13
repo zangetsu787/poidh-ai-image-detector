@@ -49,49 +49,64 @@ function srcOf(img: HTMLImageElement): string {
   return img.currentSrc || img.src || '';
 }
 
+/** Queue a single <img> for analysis (all the eligibility checks). */
+function queueImg(img: HTMLImageElement): void {
+  if (img.hasAttribute(SKIP_ATTR) || img.hasAttribute(BADGE_ATTR) || img.hasAttribute(PROCESSED_ATTR)) return;
+  const src = srcOf(img);
+  if (!src) return;
+  const isHttp = src.startsWith('http:') || src.startsWith('https:');
+  if (!isHttp && !src.startsWith('data:')) return; // skip blob:, chrome:, etc.
+  // Skip already-analyzed sources within cooldown (handles src swaps).
+  const last = lastSent.get(src) ?? 0;
+  if (Date.now() - last < REANALYZE_COOLDOWN_MS) return;
+  const rect = img.getBoundingClientRect();
+  if (rect.width * rect.height < MIN_PIXELS) return;
+  if (!img.complete && !img.naturalWidth) {
+    // Not loaded yet. Loading does NOT mutate src/srcset, so the observer
+    // won't re-fire — attach a one-shot listener to queue it when ready.
+    const rescan = (): void => {
+      img.removeEventListener('load', rescan);
+      img.removeEventListener('error', rescan);
+      queueImg(img);
+    };
+    img.addEventListener('load', rescan);
+    img.addEventListener('error', rescan);
+    return;
+  }
+  queueCandidate({
+    element: img,
+    src,
+    label: img.alt || img.title || src.slice(0, 80),
+    width: img.naturalWidth || undefined,
+    height: img.naturalHeight || undefined,
+  });
+}
+
 function collectFromRoot(root: ParentNode): void {
-  const imgs = root.querySelectorAll('img');
-  for (const img of Array.from(imgs)) {
-    if (img.hasAttribute(SKIP_ATTR) || img.hasAttribute(BADGE_ATTR) || img.hasAttribute(PROCESSED_ATTR)) continue;
-    const src = srcOf(img);
-    if (!src) continue;
-    const isHttp = src.startsWith('http:') || src.startsWith('https:');
-    if (!isHttp && !src.startsWith('data:')) continue; // skip blob:, chrome:, etc.
-    // Skip already-analyzed sources within cooldown (handles src swaps).
-    const last = lastSent.get(src) ?? 0;
-    if (Date.now() - last < REANALYZE_COOLDOWN_MS) continue;
-    const rect = img.getBoundingClientRect();
-    if (rect.width * rect.height < MIN_PIXELS) continue;
-    if (!img.complete && !img.naturalWidth) {
-      // Not loaded yet — MutationObserver attribute changes will re-trigger.
-      continue;
-    }
-    queueCandidate({
-      element: img,
-      src,
-      label: img.alt || img.title || src.slice(0, 80),
-      width: img.naturalWidth || undefined,
-      height: img.naturalHeight || undefined,
-    });
+  for (const img of Array.from(root.querySelectorAll('img'))) {
+    queueImg(img);
   }
 }
 
+/** Queue a single element for background-image analysis. */
+function queueBackground(el: HTMLElement): void {
+  if (el.hasAttribute(SKIP_ATTR) || el.hasAttribute(BADGE_ATTR) || el.hasAttribute(PROCESSED_ATTR)) return;
+  const bg = getComputedStyle(el).backgroundImage;
+  if (!bg || bg === 'none') return;
+  const m = bg.match(/url\(["']?([^"')]+)["']?\)/);
+  if (!m) return;
+  const src = m[1];
+  if (!src.startsWith('http') && !src.startsWith('data:')) return;
+  const last = lastSent.get(src) ?? 0;
+  if (Date.now() - last < REANALYZE_COOLDOWN_MS) return;
+  const rect = el.getBoundingClientRect();
+  if (rect.width * rect.height < MIN_PIXELS) return;
+  queueCandidate({ element: el, src, label: src.slice(0, 80) });
+}
+
 function collectBackgrounds(root: ParentNode): void {
-  const all = root.querySelectorAll('*');
-  for (const el of Array.from(all)) {
-    if (!(el instanceof HTMLElement)) continue;
-    if (el.hasAttribute(SKIP_ATTR) || el.hasAttribute(BADGE_ATTR) || el.hasAttribute(PROCESSED_ATTR)) continue;
-    const bg = getComputedStyle(el).backgroundImage;
-    if (!bg || bg === 'none') continue;
-    const m = bg.match(/url\(["']?([^"')]+)["']?\)/);
-    if (!m) continue;
-    const src = m[1];
-    if (!src.startsWith('http') && !src.startsWith('data:')) continue;
-    const last = lastSent.get(src) ?? 0;
-    if (Date.now() - last < REANALYZE_COOLDOWN_MS) continue;
-    const rect = el.getBoundingClientRect();
-    if (rect.width * rect.height < MIN_PIXELS) continue;
-    queueCandidate({ element: el, src, label: src.slice(0, 80) });
+  for (const el of Array.from(root.querySelectorAll('*'))) {
+    if (el instanceof HTMLElement) queueBackground(el);
   }
 }
 
@@ -279,15 +294,23 @@ function handleMutations(mutations: MutationRecord[]): void {
       for (const node of Array.from(m.addedNodes)) {
         if (node.nodeType === Node.ELEMENT_NODE) {
           const el = node as HTMLElement;
+          // Descendants of the added subtree…
           collectFromRoot(el);
           collectBackgrounds(el);
+          // …and the added element ITSELF (a bare <img> or a div with a
+          // background-image appended directly is common in SPAs/lazy-load).
+          if (el instanceof HTMLImageElement) {
+            queueImg(el);
+          } else {
+            queueBackground(el);
+          }
         }
       }
     } else if (m.type === 'attributes' && m.target instanceof HTMLImageElement) {
       const img = m.target;
       if (m.attributeName === 'src' || m.attributeName === 'srcset') {
         img.removeAttribute(PROCESSED_ATTR);
-        collectFromRoot(img);
+        queueImg(img);
       }
     }
   }

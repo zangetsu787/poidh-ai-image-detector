@@ -13,5 +13,8 @@ pandas>=2.0
 pyyaml>=6.0
 numpy>=1.26
 
-# Data-prep side (runs on SYSTEM python, not this venv — already present system-wide):
-#   pyarrow, huggingface_hub, pandas, pillow
+pyarrow>=25.0
+huggingface_hub>=1.27
+
+# Data-prep side (needed INSIDE this venv by prep.py: build_index uses
+# pyarrow + huggingface_hub HfFileSystem; pandas + pillow used by --prepare).

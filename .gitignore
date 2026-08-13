@@ -3,6 +3,8 @@ dist/
 tools/ctf/
 tools/.smoke-profile/
 tools/.chrome-stderr.log
+eval/.profile/
+eval/results.json
 *.onnx
 ml/.venv/
 ml/runs/

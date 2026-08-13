@@ -97,6 +97,28 @@ for (let i = 0; i < 20; i++) {
   );
   if (badges.length >= 3) break;
 }
+
+// bare-<img> dynamic injection proof (MutationObserver must catch the node itself)
+// NOTE: must use a src that is NOT already in lastSent (cooldown would
+// legitimately suppress it — the page's other images use these data URIs).
+const { solidPng } = await import('../eval/make-samples.mjs');
+const freshSrc = 'data:image/png;base64,' + solidPng(60, 60, [200, 40, 40, 255]).toString('base64');
+await page.evaluate((src) => {
+  const img = document.createElement('img');
+  img.src = src;
+  img.width = 80; img.height = 80; img.id = 'bare-injected';
+  document.body.appendChild(img);
+}, freshSrc);
+let bareCount = 0;
+for (let i = 0; i < 15; i++) {
+  await page.waitForTimeout(750);
+  bareCount = await page.evaluate(() => {
+    const el = document.getElementById('bare-injected');
+    return el && el.closest('[data-poidh-badge]') ? 1 : 0;
+  });
+  if (bareCount) break;
+}
+console.log('BARE_IMG_BADGED', bareCount ? 'YES' : 'NO');
 const badgeDom = await page.evaluate(() =>
   Array.from(document.querySelectorAll('[data-poidh-badge]')).map((el) => ({
     tag: el.tagName,
@@ -118,5 +140,5 @@ proc.kill();
 server.close();
 for (const ws of swSockets) ws.close();
 
-if (!badges.length) { console.error('SMOKE FAIL: no badges rendered'); process.exit(1); }
+if (!badges.length || !bareCount) { console.error('SMOKE FAIL: badges missing or bare-img injection not caught'); process.exit(1); }
 console.log('SMOKE PASS');
