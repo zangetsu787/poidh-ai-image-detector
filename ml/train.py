@@ -125,8 +125,9 @@ def evaluate(model, loader, device, threshold, amp_enabled):
     pred_a = (probs >= threshold).astype(int)
     bacc_a, rf_a, rr_a = bacc(pred_a, labels)
     acc_a = float((pred_a == labels).mean())
-    # convention B: selective exclusion (only committed samples, prob >= threshold)
-    mask = probs >= threshold
+    # convention B: selective exclusion — abstain only near the decision
+    # boundary (confident in EITHER direction), score the rest.
+    mask = (probs >= threshold) | (probs <= 1.0 - threshold)
     coverage = float(mask.mean())
     if mask.sum() > 0:
         bacc_b, rf_b, rr_b = bacc(pred_a[mask], labels[mask])
