@@ -1,0 +1,35 @@
+# POIDH #323 — backbone sweep: convnext_tiny @224 (same recipe as b1-baseline).
+model:
+  name: timm/convnext_tiny
+  img_size: 224
+  pretrained: true
+  drop_rate: 0.0
+
+train:
+  epochs: 20
+  batch_size: 128
+  lr: 1.0e-3
+  weight_decay: 1.0e-4
+  warmup_epochs: 1
+  balanced_sampler: true
+  amp: true
+  workers: 4
+  jpeg_aug:
+    enabled: true
+    q_min: 60
+    q_max: 100
+    prob: 1.0
+    random_resized_crop:
+      scale: [0.4, 1.0]
+      ratio: [0.75, 1.333]
+
+threshold: 0.65
+seed: 323
+eval_every: 1
+
+data:
+  root: H:/poidh323-data
+  train_csv: splits/train.csv
+  crossgen_csv: splits/crossgen_val.csv
+  webproxy_csv: splits/webproxy_val.csv
+  webproxy_seed: 323

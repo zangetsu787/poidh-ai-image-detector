@@ -1,0 +1,24 @@
+{
+  "name": "poidh-ai-image-detector",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Chrome MV3 extension that detects AI-generated images fully in-browser (ONNX Runtime Web, WASM). MIT licensed.",
+  "license": "MIT",
+  "engines": {
+    "node": ">=20.19.0"
+  },
+  "scripts": {
+    "build": "vite build && vite build --config vite.content.config.ts && node tools/audit-network.mjs",
+    "build:only": "vite build && vite build --config vite.content.config.ts",
+    "audit": "node tools/audit-network.mjs"
+  },
+  "devDependencies": {
+    "@types/chrome": "^0.2.5",
+    "typescript": "~5.9.3",
+    "vite": "^7.0.0"
+  },
+  "dependencies": {
+    "onnxruntime-web": "1.27.0"
+  }
+}

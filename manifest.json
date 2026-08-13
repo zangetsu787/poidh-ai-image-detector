@@ -1,0 +1,39 @@
+{
+  "manifest_version": 3,
+  "name": "POIDH AI Image Detector",
+  "version": "0.1.0",
+  "description": "Detects AI-generated images fully in-browser. One-time model download at first setup, then 100% offline — no image data ever leaves your machine.",
+  "minimum_chrome_version": "124",
+  "permissions": ["storage", "unlimitedStorage"],
+  "background": {
+    "service_worker": "background.js",
+    "type": "module"
+  },
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "POIDH AI Image Detector"
+  },
+  "content_scripts": [
+    {
+      "matches": ["<all_urls>"],
+      "js": ["content.js"],
+      "run_at": "document_idle",
+      "all_frames": true
+    }
+  ],
+  "web_accessible_resources": [
+    {
+      "resources": [
+        "ort/*.wasm",
+        "ort/*.mjs",
+        "assets/*",
+        "chunks/*"
+      ],
+      "matches": ["<all_urls>"]
+    }
+  ],
+  "content_security_policy": {
+    "extension_pages": "script-src 'self' 'wasm-unsafe-eval'; object-src 'self'"
+  },
+  "icons": {}
+}

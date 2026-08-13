@@ -1,0 +1,9 @@
+node_modules/
+dist/
+*.onnx
+ml/.venv/
+ml/runs/
+ml/checkpoints/
+__pycache__/
+*.pyc
+.DS_Store
