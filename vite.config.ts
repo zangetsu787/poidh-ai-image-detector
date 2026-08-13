@@ -25,6 +25,13 @@ function copyOrtWasm() {
           /* file may not exist in this ORT build — skip */
         }
       }
+      // The manifest lives at the repo root; copy it into dist so dist/ is a
+      // complete loadable extension directory (Chrome requires manifest.json
+      // beside the bundle for --load-extension / "load unpacked").
+      copyFileSync(resolve(__dirname, 'manifest.json'), resolve(dest, '..', 'manifest.json'));
+      // Static offscreen.html lives at src/; copy beside the bundle so
+      // chrome.offscreen.createDocument({url:'offscreen.html'}) resolves.
+      copyFileSync(resolve(__dirname, 'src/offscreen.html'), resolve(dest, '..', 'offscreen.html'));
       // Vite emits the popup HTML under dist/src/ (input path is src/popup.html);
       // the manifest references popup.html at the extension root, so move it.
       const nested = resolve(__dirname, 'dist/src/popup.html');
@@ -76,10 +83,12 @@ export default defineConfig({
     rollupOptions: {
       input: {
         background: resolve(__dirname, 'src/sw.ts'),
+        offscreen: resolve(__dirname, 'src/offscreen.ts'),
         popup: resolve(__dirname, 'src/popup.html'),
       },
       output: {
-        entryFileNames: (chunk) => (chunk.name === 'popup' ? 'popup.js' : '[name].js'),
+        entryFileNames: (chunk) =>
+          chunk.name === 'popup' ? 'popup.js' : chunk.name === 'offscreen' ? 'offscreen.js' : '[name].js',
         chunkFileNames: 'chunks/[name]-[hash].js',
         assetFileNames: 'assets/[name]-[hash][extname]',
         format: 'es',

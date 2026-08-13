@@ -1,88 +1,39 @@
 /**
- * sw.ts — MV3 background service worker (module type).
+ * sw.ts — MV3 background service worker (module type): thin router only.
  *
- * Responsibilities:
- *   - Receive ANALYZE requests from content scripts (data URLs, never raw
- *     network URLs), run inference through the WASM session, reply with a
- *     confidence score.
- *   - Serialize inference through a FIFO queue so the single ORT session is
- *     never contended and memory stays bounded.
- *   - Persist per-tab results to chrome.storage.local for the popup.
- *   - Answer MODEL_STATUS queries.
+ * onnxruntime-web CANNOT initialize inside a service worker (its WASM glue
+ * uses dynamic import(), which Chrome disallows on ServiceWorkerGlobalScope),
+ * so all inference runs in an offscreen document (src/offscreen.ts). This
+ * worker's job:
+ *   - ensure the offscreen document exists (create once, reuse)
+ *   - route ANALYZE / MODEL_STATUS / RESET_SESSION to it
+ *   - persist per-tab results to chrome.storage.local for the popup
  *
- * Zero network I/O here: model bytes come from IndexedDB only (bootstraped by
- * bootstrap-model.ts). This file is covered by the network audit gate.
+ * Zero network I/O here. Covered by the audit gate.
  */
 
-import type { ContentRequest, ContentResponse, DetectionResult, ModelStatus, TabResult } from './types';
+import type { ContentRequest, ContentResponse, ModelStatus, OffscreenRequest, OffscreenResponse, TabResult } from './types';
 import { RESULTS_STORE_KEY } from './types';
-import { runInference, getSession, resetSession } from './inference';
-import { MODEL_CONFIG } from './model-config';
-import { readModelFromCache } from './bootstrap-model';
 
 // ---------------------------------------------------------------------------
-// Inference queue (FIFO, concurrency 1)
+// Offscreen document lifecycle
 // ---------------------------------------------------------------------------
 
-interface QueueItem {
-  request: Extract<ContentRequest, { type: 'ANALYZE' }>;
-  resolve: (r: import('./inference').InferenceResult) => void;
-  reject: (e: Error) => void;
-}
-
-const queue: QueueItem[] = [];
-let draining = false;
-
-function enqueue(item: QueueItem): void {
-  if (queue.length >= MODEL_CONFIG.MAX_QUEUE) {
-    item.reject(new Error('queue full; image skipped'));
-    return;
-  }
-  queue.push(item);
-  void drain();
-}
-
-async function drain(): Promise<void> {
-  if (draining) return;
-  draining = true;
-  try {
-    while (queue.length > 0) {
-      const item = queue.shift()!;
-      try {
-        const bitmap = await decodeDataUrl(item.request.imageDataUrl);
-        const result = await runInference(bitmap);
-        bitmap.close?.();
-        item.resolve(result);
-      } catch (err) {
-        item.reject(err instanceof Error ? err : new Error(String(err)));
-      }
-    }
-  } finally {
-    draining = false;
+async function ensureOffscreen(): Promise<void> {
+  const has = await chrome.offscreen.hasDocument();
+  if (!has) {
+    await chrome.offscreen.createDocument({
+      url: 'offscreen.html',
+      reasons: ['BLOBS'],
+      justification:
+        'Runs ONNX Runtime WASM inference for fully-local AI-image detection; MV3 service workers reject ORT dynamic import(), so inference lives in an offscreen document.',
+    });
   }
 }
 
-async function decodeDataUrl(dataUrl: string): Promise<ImageBitmap> {
-  if (typeof createImageBitmap !== 'function') {
-    throw new Error('createImageBitmap unavailable in this context');
-  }
-  // Decode without the network stack: data URLs are decoded locally with atob.
-  // The audit gate whitelists network APIs only in src/bootstrap-model.ts.
-  const comma = dataUrl.indexOf(',');
-  if (comma < 0) throw new Error('malformed data URL');
-  const meta = dataUrl.slice(0, comma);
-  const payload = dataUrl.slice(comma + 1);
-  const bytes = meta.includes(';base64') ? base64ToBytes(payload) : new TextEncoder().encode(decodeURIComponent(payload));
-  const ab = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
-  const blob = new Blob([ab], { type: meta.match(/^data:([^;]+)/)?.[1] ?? 'image/png' });
-  return await createImageBitmap(blob);
-}
-
-function base64ToBytes(b64: string): Uint8Array {
-  const bin = atob(b64);
-  const out = new Uint8Array(bin.length);
-  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
-  return out;
+async function forwardToOffscreen(msg: OffscreenRequest): Promise<OffscreenResponse> {
+  await ensureOffscreen();
+  return (await chrome.runtime.sendMessage(msg)) as OffscreenResponse;
 }
 
 // ---------------------------------------------------------------------------
@@ -128,7 +79,7 @@ async function storeResult(tabId: number, result: TabResult): Promise<void> {
 }
 
 // ---------------------------------------------------------------------------
-// Messaging
+// Messaging: route content-script requests to the offscreen engine
 // ---------------------------------------------------------------------------
 
 chrome.runtime.onMessage.addListener(
@@ -138,17 +89,13 @@ chrome.runtime.onMessage.addListener(
     if (msg.type === 'MODEL_STATUS') {
       void (async (): Promise<void> => {
         try {
-          const cached = await readModelFromCache();
-          if (cached && cached.byteLength > 0) {
-            sendResponse({ state: 'ready', modelUrl: undefined, message: 'model cached in IndexedDB' } satisfies ModelStatus);
-          } else {
-            sendResponse({ state: 'missing', message: 'no model in cache; place src/assets/model.onnx and reload' } satisfies ModelStatus);
-          }
+          const reply = (await forwardToOffscreen({ type: 'MODEL_STATUS' })) as ModelStatus;
+          sendResponse(reply);
         } catch (e) {
           sendResponse({ state: 'unavailable', message: String(e) } satisfies ModelStatus);
         }
       })();
-      return true; // async response
+      return true;
     }
 
     if (msg.type === 'ANALYZE') {
@@ -156,65 +103,46 @@ chrome.runtime.onMessage.addListener(
       const id = msg.id;
       const started = Date.now();
 
-      new Promise<import('./inference').InferenceResult>((resolve, reject) => {
-        enqueue({
-          request: msg,
-          resolve,
-          reject,
-        });
-      })
-        .then((det) => {
-          const tabResult: TabResult = {
-            id,
-            score: det.score,
-            calibrated: det.calibrated,
-            analyzedAt: started,
-            label: msg.label || '(untitled image)',
-            src: msg.src,
-            width: msg.width,
-            height: msg.height,
-          };
-          void storeResult(tabId, tabResult);
-          sendResponse({ ok: true, result: tabResult } satisfies ContentResponse);
-        })
-        .catch((err: Error) => {
-          sendResponse({ ok: false, error: err.message } satisfies ContentResponse);
-        });
-      return true; // async response
+      void (async (): Promise<void> => {
+        try {
+          const reply = (await forwardToOffscreen({ type: 'PIX_INFER', id, imageDataUrl: msg.imageDataUrl })) as ContentResponse;
+          if (reply.ok) {
+            const tabResult: TabResult = {
+              ...reply.result,
+              label: msg.label || '(untitled image)',
+              src: msg.src,
+              width: msg.width,
+              height: msg.height,
+            };
+            void storeResult(tabId, tabResult);
+            sendResponse({ ok: true, result: tabResult } satisfies ContentResponse);
+          } else {
+            sendResponse({ ok: false, error: reply.error } satisfies ContentResponse);
+          }
+        } catch (e) {
+          sendResponse({ ok: false, error: e instanceof Error ? e.message : String(e) } satisfies ContentResponse);
+        }
+      })();
+      return true;
     }
 
     return false;
   },
 );
 
-// ---------------------------------------------------------------------------
-// Startup: warm the session and validate the model once (no network).
-// ---------------------------------------------------------------------------
-
-chrome.runtime.onInstalled.addListener(() => {
-  void warmup();
-});
-
-chrome.runtime.onStartup.addListener(() => {
-  void warmup();
-});
-
-async function warmup(): Promise<void> {
-  try {
-    await getSession();
-    console.info('[poidh] inference session ready (WASM)');
-  } catch (e) {
-    console.warn('[poidh] warmup failed — model may be missing; pages will show an error badge.', e);
-  }
-}
-
 // Dev-only: allow the popup to force a session reset (e.g. after dropping a
-// new model.onnx into the cache). Not wired to any UI by default.
+// new model.onnx into the cache). Routed to the offscreen engine.
 chrome.runtime.onMessage.addListener((msg: { type?: string }, _sender, sendResponse) => {
   if (msg?.type === 'RESET_SESSION') {
-    resetSession();
-    sendResponse({ ok: true });
-    return false;
+    void (async (): Promise<void> => {
+      try {
+        const reply = await forwardToOffscreen({ type: 'RESET_SESSION' });
+        sendResponse(reply);
+      } catch (e) {
+        sendResponse({ ok: false, error: e instanceof Error ? e.message : String(e) });
+      }
+    })();
+    return true;
   }
   return false;
 });

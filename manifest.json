@@ -4,7 +4,7 @@
   "version": "0.1.0",
   "description": "Detects AI-generated images fully in-browser. One-time model download at first setup, then 100% offline — no image data ever leaves your machine.",
   "minimum_chrome_version": "124",
-  "permissions": ["storage", "unlimitedStorage"],
+  "permissions": ["storage", "unlimitedStorage", "offscreen"],
   "background": {
     "service_worker": "background.js",
     "type": "module"

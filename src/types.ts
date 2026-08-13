@@ -33,6 +33,15 @@ export type ContentRequest =
   | { type: 'ANALYZE'; id: string; imageDataUrl: string; label: string; src: string; width?: number; height?: number }
   | { type: 'MODEL_STATUS' };
 
+/** SW -> offscreen document request (routed through chrome.runtime). */
+export type OffscreenRequest =
+  | { type: 'PIX_INFER'; id: string; imageDataUrl: string }
+  | { type: 'MODEL_STATUS' }
+  | { type: 'RESET_SESSION' };
+
+/** Offscreen document -> SW response. */
+export type OffscreenResponse = ContentResponse | ModelStatus | { ok: true };
+
 /** Outbound response to content script. */
 export type ContentResponse =
   | { ok: true; result: DetectionResult }
