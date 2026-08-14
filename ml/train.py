@@ -26,6 +26,7 @@ import torch
 import torch.nn as nn
 import yaml
 from torch.utils.data import DataLoader, WeightedRandomSampler
+from torch.utils.tensorboard import SummaryWriter
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -50,6 +51,7 @@ def parse_args():
     ap.add_argument("--device", default="auto", help="auto | cuda | cpu")
     ap.add_argument("--out", default=RUNS_CSV, help="runs.csv path")
     ap.add_argument("--tag", default="", help="optional run tag appended to run_id")
+    ap.add_argument("--no-tb", action="store_true", help="disable TensorBoard SummaryWriter logging")
     return ap.parse_args()
 
 
@@ -189,6 +191,10 @@ def main():
     if args.tag:
         run_id += f"-{args.tag}"
 
+    # TensorBoard telemetry (per-step + per-epoch). Disabled with --no-tb.
+    tb_dir = os.path.abspath(os.path.join(CKPT_DIR, "..", "runs", "tb", run_id))
+    writer = SummaryWriter(log_dir=tb_dir) if not args.no_tb else None
+
     model = build_model(cfg).to(device)
     print(f"model={cfg['model']['name']} params={sum(p.numel() for p in model.parameters())/1e6:.1f}M")
 
@@ -210,6 +216,8 @@ def main():
                 opt.zero_grad(); loss.backward(); opt.step()
             print(f"  step {step} loss={loss.item():.4f}")
         print("SMOKE OK — no GPU hang, forward/backward/step all clean")
+        if writer is not None:
+            writer.close()
         return 0
 
     root = cfg["data"]["root"]
@@ -252,10 +260,24 @@ def main():
             with torch.autocast("cuda", dtype=torch.float16, enabled=amp):
                 logit = model(x).squeeze(1)
                 loss = lossf(logit, y)
+            global_step = (ep - 1) * steps_per_ep + bi
             if amp:
-                opt.zero_grad(); scaler.scale(loss).backward(); scaler.step(opt); scaler.update()
+                opt.zero_grad()
+                scaler.scale(loss).backward()
+                grad_norm = math.sqrt(sum((p.grad.norm() ** 2).item() for p in model.parameters() if p.grad is not None))
+                scaler.step(opt)
+                scaler.update()
             else:
-                opt.zero_grad(); loss.backward(); opt.step()
+                opt.zero_grad()
+                loss.backward()
+                grad_norm = math.sqrt(sum((p.grad.norm() ** 2).item() for p in model.parameters() if p.grad is not None))
+                opt.step()
+            if writer is not None:
+                writer.add_scalar('train/loss', loss.item(), global_step)
+                if bi % 50 == 0:
+                    writer.add_scalar('train/lr', opt.param_groups[0]['lr'], global_step)
+                    writer.add_scalar('train/grad_norm', grad_norm, global_step)
+                    writer.add_scalar('sys/gpu_mem_mb', torch.cuda.max_memory_allocated() / 1e6, global_step)
             if warm > 0 and (ep - 1) * steps_per_ep + bi < warm:
                 pass  # constant lr during warmup
             else:
@@ -289,6 +311,16 @@ def main():
             append_run_row(args.out, row)
             print(f"  ep {ep} val_bacc_thr={m_val['bacc_thr']:.4f} val_bacc_sel={m_val['bacc_sel']:.4f} "
                   f"webproxy_bacc_thr={m_web['bacc_thr']:.4f} webproxy_bacc_sel={m_web['bacc_sel']:.4f}")
+            if writer is not None:
+                gse = ep * steps_per_ep
+                writer.add_scalar('val/bacc_thr', m_val['bacc_thr'], gse)
+                writer.add_scalar('val/bacc_sel', m_val['bacc_sel'], gse)
+                writer.add_scalar('val/coverage', m_val['sel_coverage'], gse)
+                writer.add_scalar('val/auc', m_val['auc'], gse)
+                writer.add_scalar('webproxy/bacc_thr', m_web['bacc_thr'], gse)
+                writer.add_scalar('webproxy/bacc_sel', m_web['bacc_sel'], gse)
+                writer.add_scalar('webproxy/coverage', m_web['sel_coverage'], gse)
+                writer.flush()
         else:
             ckpt = os.path.join(CKPT_DIR, f"{run_id}_ep{ep:02d}.pt")
             save_ckpt(model, cfg, run_id, ep, {"train_loss": train_loss}, ckpt)
@@ -299,6 +331,9 @@ def main():
         shutil.copy(best_path, best_final)
         print(f"best ckpt: {best_final} (val_bacc_thr={best:.4f})")
     print("training complete")
+    if writer is not None:
+        writer.flush()
+        writer.close()
     return 0
 
 

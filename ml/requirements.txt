@@ -12,6 +12,7 @@ pillow>=10.0
 pandas>=2.0
 pyyaml>=6.0
 numpy>=1.26
+tensorboard>=2.17
 
 pyarrow>=25.0
 huggingface_hub>=1.27
