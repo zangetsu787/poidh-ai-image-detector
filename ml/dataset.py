@@ -75,6 +75,12 @@ class WebProxyTransform:
         rng = random.Random(h ^ self.seed)
         variant = rng.choice(WEBPROXY_VARIANTS)
         resize_to = rng.randint(256, 512)
+        # Guard: the re-encoded image must be at least img_size on each side
+        # before CenterCrop(img_size) (else CenterCrop raises). For the original
+        # 224px models resize_to is always in [256,512] >= 224, so behaviour is
+        # unchanged; for 384px models this keeps webproxy re-encoding valid.
+        if resize_to < self.img_size:
+            resize_to = self.img_size
         img = self._reencode(img, variant)
         img = img.resize((resize_to, resize_to), Image.LANCZOS) \
             if img.width != resize_to or img.height != resize_to else img
@@ -103,8 +109,11 @@ def build_train_transform(cfg: dict) -> transforms.Compose:
 
 
 def build_eval_transform(img_size: int = 224) -> transforms.Compose:
+    # Resize shortest side to at least img_size before CenterCrop (the original
+    # 224px recipe used a fixed 256; keep that for 224, use img_size otherwise).
+    resize_to = max(256, img_size)
     return transforms.Compose([
-        transforms.Resize(256, Image.BILINEAR),
+        transforms.Resize(resize_to, Image.BILINEAR),
         transforms.CenterCrop(img_size),
         transforms.ToTensor(),
         transforms.Normalize(IMAGENET_MEAN, IMAGENET_STD),
@@ -120,16 +129,16 @@ class ForensicsDataset(Dataset):
 
     def __init__(self, manifest_csv: str, data_root: str, transform=None,
                  webproxy: bool = False, webproxy_seed: int = 323,
-                 max_samples: int = 0, label_col: str = "label"):
+                 max_samples: int = 0, label_col: str = "label", img_size: int = 224):
         df = pd.read_csv(manifest_csv)
         if max_samples > 0:
             df = df.iloc[:max_samples]
         self.paths = df["path"].astype(str).tolist()
         self.labels = df[label_col].astype(int).tolist()
-        self.families = df["family"].astype(str).tolist() if "family" in df else [""] * len(self.paths)
+        self.families = df["family"].astype(str).tolist() if "family" in df else ["" ] * len(self.paths)
         self.root = os.path.join(data_root, "raw_images")
-        self.transform = transform or build_eval_transform()
-        self.webproxy = WebProxyTransform(seed=webproxy_seed) if webproxy else None
+        self.transform = transform or build_eval_transform(img_size)
+        self.webproxy = WebProxyTransform(seed=webproxy_seed, img_size=img_size) if webproxy else None
 
     def __len__(self):
         return len(self.paths)

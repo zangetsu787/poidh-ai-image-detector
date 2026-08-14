@@ -75,14 +75,64 @@ def build_model(cfg: dict) -> nn.Module:
         name = name[len("timm/"):]
     model = timm.create_model(name, pretrained=m.get("pretrained", True),
                               num_classes=1, drop_rate=m.get("drop_rate", 0.0))
+    init_from = m.get("init_from")
+    if init_from:
+        _load_init_backbone(model, init_from, bool(m.get("init_head", False)))
     return model
 
 
+def _load_init_backbone(model: nn.Module, init_from: str, load_head: bool):
+    """Load a pretrained backbone (e.g. Community Forensics commfor-384) into a
+    freshly-built timm model. Strips common module prefixes (vit./model.), loads
+    every backbone key whose shape matches, and (optionally) the head. Logs what
+    was matched / skipped / missing so the run is auditable."""
+    import os as _os
+    import safetensors.torch as _st
+    here = _os.path.dirname(_os.path.abspath(__file__))
+    if not _os.path.isabs(init_from):
+        init_from = _os.path.join(here, init_from)
+    if init_from.endswith(".safetensors"):
+        sd = _st.load_file(init_from)
+    else:
+        sd = torch.load(init_from, map_location="cpu", weights_only=False)
+        sd = sd.get("state_dict", sd) if isinstance(sd, dict) else sd
+    flat = {}
+    for k, v in sd.items():
+        nk = k
+        if nk.startswith("vit."):
+            nk = nk[len("vit."):]
+        if nk.startswith("model."):
+            nk = nk[len("model."):]
+        flat[nk] = v
+    model_sd = model.state_dict()
+    head_keys = {"head.weight", "head.bias"}
+    to_load, matched, skipped = {}, [], []
+    for k, v in flat.items():
+        if k in head_keys:
+            if load_head and k in model_sd and tuple(model_sd[k].shape) == tuple(v.shape):
+                to_load[k] = v
+                matched.append(k)
+            else:
+                skipped.append(k)
+            continue
+        if k in model_sd and tuple(model_sd[k].shape) == tuple(v.shape):
+            to_load[k] = v
+            matched.append(k)
+        else:
+            skipped.append(k)
+    missing, unexpected = model.load_state_dict(to_load, strict=False)
+    print(f"[init_from] {init_from}")
+    print(f"  backbone keys loaded: {len(matched)} (init_head={load_head})")
+    print(f"  missing (kept fresh init): {list(missing)[:12]}{'...' if len(missing) > 12 else ''}")
+    print(f"  skipped/mismatched: {skipped[:12]}{'...' if len(skipped) > 12 else ''}")
+
+
 def make_loader(manifest, root, transform, batch_size, shuffle, balanced=False,
-                num_workers=4, max_samples=0, webproxy=False, webproxy_seed=323):
+                num_workers=4, max_samples=0, webproxy=False, webproxy_seed=323,
+                img_size=224):
     d = ds.ForensicsDataset(os.path.join(root, manifest), root, transform=transform,
                             webproxy=webproxy, webproxy_seed=webproxy_seed,
-                            max_samples=max_samples)
+                            max_samples=max_samples, img_size=img_size)
     if balanced and shuffle:
         counts = np.bincount(d.labels)
         w = np.array([1.0 / counts[l] for l in d.labels])
@@ -231,11 +281,13 @@ def main():
     val_loader, _ = make_loader(cfg["data"]["crossgen_csv"], root,
                                 ds.build_eval_transform(cfg["model"].get("img_size", 224)),
                                 tr["batch_size"], shuffle=False,
-                                num_workers=tr.get("workers", 4), max_samples=max_images)
+                                num_workers=tr.get("workers", 4), max_samples=max_images,
+                                img_size=cfg["model"].get("img_size", 224))
     web_loader, _ = make_loader(cfg["data"]["webproxy_csv"], root, None,
                                 tr["batch_size"], shuffle=False,
                                 num_workers=tr.get("workers", 4), max_samples=max_images,
-                                webproxy=True, webproxy_seed=cfg["data"].get("webproxy_seed", 323))
+                                webproxy=True, webproxy_seed=cfg["data"].get("webproxy_seed", 323),
+                                img_size=cfg["model"].get("img_size", 224))
     print(f"train={len(train_loader.dataset)} crossgen_val={len(val_loader.dataset)} "
           f"webproxy_val={len(web_loader.dataset)}")
 

@@ -1,0 +1,44 @@
+# POIDH #323 — Task 3: fine-tune Community Forensics ViT-S/16 @384 backbone.
+# Backbone weights come from OwensLab/commfor-model-384 (MIT), downloaded to
+# ml/pretrained/commfor-384/model.safetensors. We load the BACKBONE only
+# (150/150 keys match timm vit_small_patch16_384 after stripping the `vit.`
+# prefix) and attach a fresh binary head (num_classes=1) — see train.py
+# build_model/init_from. The commfor head is shape-compatible (1,384) but is
+# treated as a fresh init because our label convention (1=fake,0=real) and
+# data distribution differ; set model.init_head: true to also keep it.
+model:
+  name: timm/vit_small_patch16_384
+  img_size: 384
+  pretrained: false
+  drop_rate: 0.0
+  init_from: pretrained/commfor-384/model.safetensors
+  init_head: false
+
+train:
+  epochs: 10
+  batch_size: 64
+  lr: 2.0e-5  # pretrained ViT fine-tune: collapses at 1e-3 (bisect-proven); 2e-5 safe
+  weight_decay: 1.0e-4
+  warmup_epochs: 1
+  balanced_sampler: true
+  amp: true
+  workers: 4
+  jpeg_aug:
+    enabled: true          # JPEG-matched augmentation (recover cross-generator acc)
+    q_min: 60
+    q_max: 100
+    prob: 1.0
+    random_resized_crop:
+      scale: [0.4, 1.0]
+      ratio: [0.75, 1.333]
+
+threshold: 0.65
+seed: 323
+eval_every: 1
+
+data:
+  root: H:/poidh323-data
+  train_csv: splits/train.csv
+  crossgen_csv: splits/crossgen_val.csv
+  webproxy_csv: splits/webproxy_val.csv
+  webproxy_seed: 323
