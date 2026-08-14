@@ -6,6 +6,7 @@ tools/.chrome-stderr.log
 eval/.profile/
 eval/results.json
 *.onnx
+!src/assets/model.onnx
 ml/.venv/
 ml/runs/
 ml/checkpoints/

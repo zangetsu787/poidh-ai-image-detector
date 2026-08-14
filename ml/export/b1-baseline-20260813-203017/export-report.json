@@ -1,0 +1,24 @@
+{
+  "checkpoint": "b1-baseline-20260813-203017_best.pt",
+  "config": "b1-baseline.yaml",
+  "deployment_size_mb": 6.94,
+  "files": {
+    "fp16": {
+      "path": "model_fp16.onnx",
+      "size_mb": 13.051
+    },
+    "fp32": {
+      "path": "model_fp32.onnx",
+      "size_mb": 26.018
+    },
+    "int8": {
+      "path": "model_int8.onnx",
+      "size_mb": 6.94
+    }
+  },
+  "img_size": 224,
+  "model": "timm/efficientnet_b1",
+  "run_id": "b1-baseline-20260813-203017",
+  "size_limit_mb": 60,
+  "within_limit": true
+}

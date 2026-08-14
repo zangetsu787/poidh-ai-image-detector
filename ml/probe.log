@@ -1,0 +1,40 @@
+G:\poidh-ai-image-detector\ml\probe_flatline.py:28: FutureWarning: `torch.cuda.amp.GradScaler(args...)` is deprecated. Please use `torch.amp.GradScaler('cuda', args...)` instead.
+  scaler = torch.cuda.amp.GradScaler()
+=== efficientnet_b1 ===
+  step 0: loss=4.2686 logit[min=-25.219 max=+23.156 std=9.617] gradmax=nan
+  step 1: loss=4.2348 logit[min=-16.922 max=+12.898 std=7.984] gradmax=nan
+  step 2: loss=3.1587 logit[min=-18.016 max=+16.922 std=7.776] gradmax=nan
+  step 3: loss=2.4170 logit[min=-27.297 max=+14.055 std=8.354] gradmax=nan
+  step 4: loss=3.1744 logit[min=-20.922 max=+9.305 std=8.233] gradmax=nan
+  step 5: loss=4.2717 logit[min=-19.828 max=+21.984 std=9.655] gradmax=inf
+  step 6: loss=3.2395 logit[min=-23.312 max=+25.469 std=9.690] gradmax=inf
+  step 7: loss=2.5968 logit[min=-17.625 max=+9.523 std=8.199] gradmax=inf
+  step 8: loss=3.6387 logit[min=-18.453 max=+15.414 std=7.879] gradmax=40672.0000
+  step 9: loss=4.8418 logit[min=-31.875 max=+43.906 std=20.209] gradmax=16752.0000
+Warning: You are sending unauthenticated requests to the HF Hub. Please set a HF_TOKEN to enable higher rate limits and faster downloads.
+G:\poidh-ai-image-detector\ml\probe_flatline.py:28: FutureWarning: `torch.cuda.amp.GradScaler(args...)` is deprecated. Please use `torch.amp.GradScaler('cuda', args...)` instead.
+  scaler = torch.cuda.amp.GradScaler()
+=== convnext_tiny ===
+  step 0: loss=0.7583 logit[min=-1.294 max=+2.146 std=0.747] gradmax=inf
+  step 1: loss=0.7301 logit[min=-1.841 max=+1.812 std=0.792] gradmax=inf
+  step 2: loss=0.5532 logit[min=-1.722 max=+2.107 std=0.892] gradmax=inf
+  step 3: loss=0.7365 logit[min=-1.253 max=+1.747 std=0.788] gradmax=52448.0000
+  step 4: loss=5.4583 logit[min=-11.078 max=-9.797 std=0.350] gradmax=43072.0000
+  step 5: loss=6.3264 logit[min=+11.797 max=+12.297 std=0.102] gradmax=28768.0000
+  step 6: loss=1.7526 logit[min=-2.877 max=-2.816 std=0.015] gradmax=33591.8125
+  step 7: loss=0.8742 logit[min=+1.758 max=+1.767 std=0.002] gradmax=13144.0000
+  step 8: loss=0.6653 logit[min=+0.332 max=+0.335 std=0.001] gradmax=1885.0000
+  step 9: loss=0.7738 logit[min=-0.314 max=-0.312 std=0.000] gradmax=12240.0000
+G:\poidh-ai-image-detector\ml\probe_flatline.py:28: FutureWarning: `torch.cuda.amp.GradScaler(args...)` is deprecated. Please use `torch.amp.GradScaler('cuda', args...)` instead.
+  scaler = torch.cuda.amp.GradScaler()
+=== swin_tiny_patch4_window7_224 ===
+  step 0: loss=0.6422 logit[min=-0.732 max=+0.911 std=0.363] gradmax=11448.0000
+  step 1: loss=0.6480 logit[min=-1.782 max=+4.777 std=1.651] gradmax=45024.0000
+  step 2: loss=3.3549 logit[min=-7.730 max=-3.004 std=1.206] gradmax=inf
+  step 3: loss=2.7483 logit[min=-9.477 max=-2.893 std=1.275] gradmax=66249.7188
+  step 4: loss=0.7608 logit[min=+0.049 max=+1.167 std=0.256] gradmax=11768.0000
+  step 5: loss=0.6633 logit[min=-0.799 max=-0.307 std=0.129] gradmax=1804.0000
+  step 6: loss=0.6744 logit[min=-0.862 max=-0.150 std=0.185] gradmax=1038.3579
+  step 7: loss=0.7261 logit[min=-0.744 max=-0.157 std=0.178] gradmax=7528.0000
+  step 8: loss=0.7181 logit[min=-0.512 max=+1.406 std=0.404] gradmax=15909.9141
+  step 9: loss=0.6666 logit[min=-0.844 max=+0.181 std=0.176] gradmax=6804.0000

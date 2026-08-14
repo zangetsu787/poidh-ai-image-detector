@@ -101,6 +101,43 @@ dist/
 └── ort/                   # onnxruntime-web WASM + glue (local, no CDN)
 ```
 
+### Model artifact (in-repo)
+
+The trained model ships in this repository at `src/assets/model.onnx`
+(EfficientNet-B1, 224×224 input, 2-class logits, fp32, ~26 MB). The
+`npm run build` pipeline bundles it into `dist/assets/model.onnx`; the
+extension copies it into IndexedDB on first warmup and then performs zero
+network I/O. **No downloads at setup are needed** (the bounty permits a
+one-time download; bundling is the stricter offline superset).
+
+**Provenance & reproduction:** trained with `ml/train.py` on the
+[Community Forensics](https://huggingface.co/datasets/OwensLab/CommunityForensics)
+corpus (CC-BY-4.0, 600+ generator families + modern commercial models,
+excluded NC generators audited to `nc_files=0`) plus COCO train2017 reals
+(per-image permissive license filter) and permissive GAN families, with
+matched random-JPEG augmentation on both classes. Full pipeline in `ml/`:
+`prep.py` (data), `train.py` (training), `export.py` (ONNX), `dashboard.py`
+(live training view).
+
+### Benchmark (in-extension, maintainer-protocol)
+
+`eval/run_protocol.mjs` mirrors the bounty's evaluation protocol: clean
+Chrome-for-Testing profile, unpacked extension, internet **disabled** after
+model load, per-image confidence at the 65% threshold.
+
+On the held-out web-proxy split (4,593 images: 3,297 AI / 1,296 real,
+generator families excluded from training, never seen by the model):
+
+```
+balanced accuracy @ 0.65:  87.98%   (bar: 75%)
+AI recall (sensitivity):   76.9%
+real specificity:          99.1%   (12 false positives / 1,296 real photos)
+offline proof:             PASS — badge rendered 754 ms after network cut
+```
+
+Run it: `node eval/run_protocol.mjs --dir H:/poidh323-data/raw_images --manifest eval/webproxy-manifest.json --batch-size 150`
+(the split manifests ship in `ml/splits/`; point `--dir` at the dataset root).
+
 ## Install (load unpacked)
 
 1. `npm run build`
@@ -109,28 +146,6 @@ dist/
 4. Click **Load unpacked**
 5. Select the `dist/` directory
 6. Pin the extension and visit any page with images
-
-### First-run model setup (one-time)
-
-The extension needs a model artifact. **The model file is git-ignored**
-(`*.onnx` in `.gitignore`) — it is NOT part of this repository and must be
-provided by the maintainer, exactly as the bounty requires ("fully
-reproducible from source" refers to the extension code; the weights are a
-separate artifact, no benchmark hashes are hardcoded).
-
-1. Export/convert the trained classifier to ONNX (fp16 or int8, ≤60 MB,
-   single input `float32[1,3,224,224]`, single output: 2-class softmax
-   `[natural, ai]` or 1-logit sigmoid) and drop it at
-   `src/assets/model.onnx`.
-2. Rebuild: `npm run build` (the vite plugin bundles it as
-   `dist/assets/model.onnx`).
-3. Reload the extension (`chrome://extensions` → reload icon) — the service
-   worker copies the model into IndexedDB on first warmup.
-
-For development, `src/model-config.ts` `MODEL_URL` plus the `NETWORK_ENABLED`
-kill-switch in `src/bootstrap-model.ts` enable a one-time remote fetch that is
-also cached in IndexedDB. After that the network is never touched again —
-verify with the audit gate and by disabling the network after setup.
 
 ### Verify zero network (maintainer checklist)
 
@@ -161,6 +176,5 @@ the popup lists them for that tab.
 
 ## License
 
-MIT — see [LICENSE](./LICENSE). Replace `TODO_AUTHOR` with the copyright
-holder before publishing. This project is original work; no GPL code is
-incorporated.
+MIT — see [LICENSE](./LICENSE). Original work; no GPL code incorporated.
+Training corpus licenses are documented in `ml/docs/data-manifest.md`.

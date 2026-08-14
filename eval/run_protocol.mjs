@@ -399,7 +399,6 @@ async function main() {
   // ---------- teardown ----------
   await browser.close();
   proc.kill();
-  server.close();
 
   const ok = proof.passed;
   console.log(`\n[harness] DONE. offline_proof_passed=${ok}`);

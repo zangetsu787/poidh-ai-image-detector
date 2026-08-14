@@ -1,0 +1,31 @@
+=== convnext AMP-off fp32 ===
+Warning: You are sending unauthenticated requests to the HF Hub. Please set a HF_TOKEN to enable higher rate limits and faster downloads.
+G:\poidh-ai-image-detector\ml\probe_bisect.py:33: FutureWarning: `torch.cuda.amp.GradScaler(args...)` is deprecated. Please use `torch.amp.GradScaler('cuda', args...)` instead.
+  scaler = torch.cuda.amp.GradScaler(enabled=amp)
+  s  0 loss=0.8013 logit_std=0.7268 scale=1
+  s 20 loss=0.6972 logit_std=0.0003 scale=1
+  s 40 loss=0.6970 logit_std=0.0003 scale=1
+  s 60 loss=0.7749 logit_std=0.0004 scale=1
+  s 80 loss=0.7005 logit_std=0.0005 scale=1
+  s100 loss=0.6981 logit_std=0.0005 scale=1
+  s119 loss=0.6930 logit_std=0.0006 scale=1
+=== convnext AMP lr1e-4 ===
+G:\poidh-ai-image-detector\ml\probe_bisect.py:33: FutureWarning: `torch.cuda.amp.GradScaler(args...)` is deprecated. Please use `torch.amp.GradScaler('cuda', args...)` instead.
+  scaler = torch.cuda.amp.GradScaler(enabled=amp)
+  s  0 loss=0.7456 logit_std=0.6880 scale=32768
+  s 20 loss=0.2296 logit_std=3.9566 scale=4096
+  s 40 loss=0.1710 logit_std=4.2231 scale=4096
+  s 60 loss=0.0661 logit_std=5.2646 scale=4096
+  s 80 loss=0.3902 logit_std=4.3326 scale=4096
+  s100 loss=0.1961 logit_std=4.3193 scale=4096
+  s119 loss=0.1656 logit_std=4.3511 scale=4096
+=== convnext AMP random-init ===
+G:\poidh-ai-image-detector\ml\probe_bisect.py:33: FutureWarning: `torch.cuda.amp.GradScaler(args...)` is deprecated. Please use `torch.amp.GradScaler('cuda', args...)` instead.
+  scaler = torch.cuda.amp.GradScaler(enabled=amp)
+  s  0 loss=0.6752 logit_std=0.6072 scale=65536
+  s 20 loss=0.6799 logit_std=0.6342 scale=65536
+  s 40 loss=0.6549 logit_std=0.5492 scale=65536
+  s 60 loss=0.6469 logit_std=0.6056 scale=65536
+  s 80 loss=0.7458 logit_std=0.4606 scale=65536
+  s100 loss=0.6805 logit_std=0.4460 scale=65536
+  s119 loss=0.6294 logit_std=0.5056 scale=65536
