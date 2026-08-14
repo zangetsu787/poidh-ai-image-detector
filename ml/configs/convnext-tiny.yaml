@@ -8,7 +8,7 @@ model:
 train:
   epochs: 20
   batch_size: 128
-  lr: 1.0e-3
+  lr: 1.0e-4  # pretrained convnext collapses at 1e-3 (verified by probe_bisect.py)
   weight_decay: 1.0e-4
   warmup_epochs: 1
   balanced_sampler: true
