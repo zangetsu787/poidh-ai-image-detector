@@ -174,7 +174,64 @@ the popup lists them for that tab.
 | `EP` | `wasm` | `'wasm'` (default) or `'webgpu'` (opt-in; Chrome 124+) |
 | `NUM_THREADS` | `1` | **Must stay 1** — `SharedArrayBuffer` is blocked on `chrome-extension://`, so threaded WASM cannot initialize |
 
+## Benchmark (measured, reproducible)
+
+All numbers are produced by artifacts in this repo — none are vendor claims.
+
+### In-extension, maintainer-protocol harness
+
+`eval/run_protocol.mjs` launches a clean Chrome-for-Testing profile, loads the
+built extension from `dist/`, serves a labeled image gallery, scores every
+image, then hard-cuts the network and proves inference continues.
+
+Run on the full web-proxy held-out split (4,593 images: 3,297 AI from unseen
+generator families, 1,296 real photos; deterministic web-style re-encoding at
+eval time):
+
+| Metric | Value |
+|---|---|
+| Balanced accuracy @ 0.65 threshold | **87.98%** |
+| AI recall | 76.9% (2,535 / 3,297) |
+| Real-photo specificity | 99.1% (12 false positives in 1,296) |
+| Selective accuracy (two-sided convention) | 99.5% at 55.5% coverage |
+| Offline proof | badge rendered 754 ms after network cut |
+
+Reproduce: `node eval/run_protocol.mjs --dir <data-root>/raw_images --manifest eval/webproxy-manifest.json --batch-size 150`
+(manifest generation documented in `eval/`).
+
+### PyTorch-side evaluations (train.py, GPU)
+
+Balanced accuracy @ 0.65, literal threshold convention:
+
+| Model | cross-gen val (19,866) | web-proxy val (4,593) |
+|---|---|---|
+| EfficientNet-B1 (shipped) | 94.4% | 92.0% |
+| ConvNeXt-tiny | 94.8% | 97.6% |
+| Swin-t | 94.9% | 97.8% |
+| **Ensemble (equal-weight prob. average)** | **95.0%** | **97.2%** |
+
+Cross-gen val holds out 90+ entire generator families (never split within a
+family); web-proxy val applies deterministic D3/ELSA-style re-encoding (JPEG
+q60/80/95, PNG, resize 256–512, center-crop).
+
+### Training corpus
+
+- **Fakes (81,925):** 60,000 systematic + 3,000 manual from OwensLab
+  CommunityForensics (cc-by-4.0), 619 generator families (commercial, GAN,
+  latent-diffusion) — 18,925 additional held-out families in the publicEval
+  split.
+- **Reals (25,918):** LAION, RAISE, COCO train2017, FFHQ, ImageNet —
+  per-image license-filtered (COCO ids {4,7,8} only), `nc_files = 0`
+  (audited in `ml/docs/data-report.json`).
+- **Augmentation:** matched random JPEG q~U(60,100) on BOTH classes (no
+  class-vs-compression leakage), RandomResizedCrop, flip, light color jitter.
+
+Full provenance and license audit: `ml/docs/data-report.json`
+(training pipeline: `ml/`).
+
 ## License
 
 MIT — see [LICENSE](./LICENSE). Original work; no GPL code incorporated.
-Training corpus licenses are documented in `ml/docs/data-manifest.md`.
+Training corpus licenses are documented in `ml/docs/data-report.json`.
+
+
