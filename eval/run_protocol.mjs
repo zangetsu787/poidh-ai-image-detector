@@ -40,6 +40,7 @@ function parseArgs(argv) {
     else if (a === '--manifest') out.manifest = argv[++i];
     else if (a === '--port') out.port = Number(argv[++i]);
     else if (a === '--debugging-port') out.debuggingPort = Number(argv[++i]);
+    else if (a === '--batch-size') out.batchSize = Number(argv[++i]);
     else if (a === '--help' || a === '-h') {
       console.log(
         'Usage: node eval/run_protocol.mjs --dir <dir> --manifest <path> ' +
@@ -228,38 +229,48 @@ async function main() {
     process.exit(2);
   }
 
-  const gallery = buildGallery(files);
   const { proc, browser, port } = await launchChrome({ debuggingPort: args.debuggingPort });
   const ctx = browser.contexts()[0];
-  const page = await ctx.newPage();
-  await page.setViewportSize({ width: 1000, height: 800 });
 
   const consoleErrors = [];
-  page.on('console', (m) => {
-    if (m.type() === 'error') consoleErrors.push(m.text().slice(0, 200));
-  });
-  page.on('pageerror', (e) => consoleErrors.push('pageerror: ' + e.message.slice(0, 200)));
 
-  const server = createServer({ rootDir: dir, port: args.port, indexHtml: gallery });
-  const pageUrl = `http://127.0.0.1:${args.port}/`;
-  console.log(`[harness] serving gallery on ${pageUrl}`);
-  console.log(`[harness] visiting page with extension (CDP port ${port})...`);
-  await page.goto(pageUrl, { waitUntil: 'load' });
+  // Batched evaluation: serve chunks of images on separate gallery pages
+  // (a single huge page never finishes 'load' and starves the SW queue).
+  const batchSize = args.batchSize || 100;
+  const allScored = [];
+  let page = null;
+  for (let i = 0; i < files.length; i += batchSize) {
+    const chunk = files.slice(i, i + batchSize);
+    const server = createServer({ rootDir: dir, port: args.port, indexHtml: buildGallery(chunk) });
+    const pageUrl = `http://127.0.0.1:${args.port}/?batch=${Math.floor(i / batchSize)}`;
+    console.log(`[harness] batch ${Math.floor(i / batchSize) + 1}/${Math.ceil(files.length / batchSize)} (${chunk.length} images)`);
+    if (!page) {
+      page = await ctx.newPage();
+      await page.setViewportSize({ width: 1000, height: 800 });
+      page.on('console', (m) => {
+        if (m.type() === 'error') consoleErrors.push(m.text().slice(0, 200));
+      });
+      page.on('pageerror', (e) => consoleErrors.push('pageerror: ' + e.message.slice(0, 200)));
+    }
+    await page.goto(pageUrl, { waitUntil: 'domcontentloaded', timeout: 90000 });
+    const settled = await waitForSettle(page, chunk.length, { timeoutMs: 120000 });
+    for (const r of settled) {
+      if (r.status === 'ok') allScored.push(r);
+    }
+    server.close();
+  }
 
-  // 1) initial analysis: wait for badges to settle
-  console.log('[harness] waiting for per-image badges to settle...');
-  const settled = await waitForSettle(page, files.length, { timeoutMs: 30000 });
   const T = 0.65; // confidence threshold (fraction)
-  const scored = settled
-    .filter((r) => r.status === 'ok')
-    .map((r) => ({
-      file: r.file,
-      label: labelMap.get(r.file) || null,
-      score: r.score,
-      text: r.text,
-      predicted: r.score / 100 >= T ? 'ai' : 'real',
-    }));
-  const skipped = settled.filter((r) => r.status !== 'ok');
+  const scored = allScored.map((r) => ({
+    file: r.file,
+    label: labelMap.get(r.file) || null,
+    score: r.score,
+    text: r.text,
+    predicted: r.score / 100 >= T ? 'ai' : 'real',
+  }));
+  const skipped = files
+    .filter((f) => !allScored.some((r) => r.file === f))
+    .map((f) => ({ file: f, status: 'missing' }));
 
   // 2) OFFLINE PROOF
   console.log('[harness] enabling offline network conditions on page session...');

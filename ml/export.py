@@ -37,7 +37,9 @@ def main():
     args = parse_args()
     with open(args.config, "r", encoding="utf-8") as f:
         cfg = yaml.safe_load(f)
-    ckpt = torch.load(args.checkpoint, map_location="cpu")
+    # weights_only=False: our own trusted checkpoint contains numpy scalars in
+    # the metrics dict; torch 2.12's weights_only default rejects them.
+    ckpt = torch.load(args.checkpoint, map_location="cpu", weights_only=False)
     run_id = ckpt.get("run_id", os.path.splitext(os.path.basename(args.checkpoint))[0])
     if args.outdir is None:
         outdir = os.path.join(os.path.dirname(os.path.abspath(__file__)), "export", run_id)
